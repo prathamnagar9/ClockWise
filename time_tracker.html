@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Time Clock</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+:root {
+  --bg: #08090f; --panel: #0f1220; --panel-2: #161b2a; --border: #1e2438;
+  --text: #e9ecf5; --muted: #6e7da0; --accent: #5c8fff; --accent-2: #7aadff;
+  --green: #00d97e; --red: #ff4060; --yellow: #ffc830; --purple: #b44fff;
+  --shadow: 0 8px 32px rgba(0,0,0,0.6);
+  --glow-accent: 0 0 24px rgba(92,143,255,0.18);
+  --glow-green: 0 0 16px rgba(0,217,126,0.25);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  background: var(--bg); color: var(--text); min-height: 100vh;
+  background-image:
+    radial-gradient(ellipse at 15% 40%, rgba(92,143,255,0.055) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 15%, rgba(0,217,126,0.04) 0%, transparent 50%),
+    radial-gradient(ellipse at 70% 85%, rgba(180,79,255,0.035) 0%, transparent 45%);
+}
+
+/* ── Layout ── */
+.app { max-width: 1140px; margin: 0 auto; padding: 24px; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 10px; }
+.header-left h1 { font-size: 21px; font-weight: 800; letter-spacing: -0.5px; }
+.header-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; }
+@media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+
+/* ── Cards ── */
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; transition: border-color 0.25s, box-shadow 0.25s; }
+.card:hover { border-color: #2a3250; box-shadow: 0 4px 24px rgba(0,0,0,0.35); }
+.card + .card { margin-top: 16px; }
+.card h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+
+/* ── Buttons ── */
+button { cursor: pointer; border: none; border-radius: 9px; font-size: 13px; font-weight: 500; padding: 9px 16px; transition: all 0.15s; font-family: inherit; }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-2); }
+.btn-primary:disabled { background: #252a36; color: var(--muted); cursor: not-allowed; }
+.btn-stop { background: var(--red); color: #fff; }
+.btn-stop:hover { background: #dc2626; }
+.btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+.btn-ghost:hover { background: #252a36; }
+.btn-sm { padding: 6px 12px; font-size: 12px; }
+.btn-icon { background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 4px 7px; border-radius: 6px; font-size: 13px; }
+.btn-icon:hover { background: var(--border); color: var(--text); }
+.btn-danger { background: rgba(239,68,68,0.12); color: var(--red); border: 1px solid rgba(239,68,68,0.25); }
+.btn-danger:hover { background: rgba(239,68,68,0.22); }
+.hdr-btn { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 9px; font-size: 12px; font-weight: 500; padding: 7px 13px; cursor: pointer; font-family: inherit; transition: all 0.15s; }
+.hdr-btn:hover { background: #252a36; }
+.hdr-btn.accent { background: rgba(79,140,255,0.12); color: var(--accent); border-color: rgba(79,140,255,0.3); }
+.hdr-btn.accent:hover { background: rgba(79,140,255,0.2); }
+
+/* ── Status / badges ── */
+.status-pill { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+.status-pill.active { background: rgba(46,204,113,0.12); color: var(--green); border-color: rgba(46,204,113,0.3); }
+.status-pill.idle   { background: rgba(245,158,11,0.12); color: var(--yellow); border-color: rgba(245,158,11,0.3); }
+.user-badge { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; font-size: 12px; font-weight: 500; cursor: pointer; transition: background 0.15s; }
+.user-badge:hover { background: #252a36; }
+.user-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.user-tag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+
+/* ── Timer ── */
+.timer-display { font-size: 54px; font-weight: 200; font-variant-numeric: tabular-nums; text-align: center; margin: 6px 0 4px; letter-spacing: -1px; transition: color 0.4s, text-shadow 0.4s; }
+.card.timer-active .timer-display { color: var(--accent); text-shadow: 0 0 30px rgba(92,143,255,0.45); }
+.card.timer-active { border-color: rgba(92,143,255,0.25); box-shadow: var(--glow-accent); }
+.timer-project { text-align: center; color: var(--muted); font-size: 13px; margin-bottom: 16px; min-height: 18px; }
+.controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.project-select { width: 100%; padding: 10px 13px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 9px; font-size: 13px; margin-bottom: 10px; font-family: inherit; }
+
+/* ── Goal bar ── */
+.goal-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.goal-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 11px; color: var(--muted); }
+.goal-row span:last-child { color: var(--text); font-weight: 600; }
+.goal-bar-bg { height: 7px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
+.goal-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 999px; transition: width 0.5s ease; box-shadow: 0 0 8px rgba(92,143,255,0.4); }
+.goal-bar-fill.done { background: linear-gradient(90deg, var(--green), #00f090); box-shadow: var(--glow-green); }
+
+/* ── Projects list ── */
+.project-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; background: var(--panel-2); border-radius: 8px; margin-bottom: 5px; font-size: 13px; }
+.proj-color { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; cursor: pointer; border: 2px solid rgba(255,255,255,0.15); transition: transform 0.15s; }
+.proj-color:hover { transform: scale(1.3); }
+.proj-name { font-weight: 500; flex: 1; }
+.proj-stats { color: var(--muted); font-size: 11px; }
+.proj-actions { display: flex; gap: 4px; }
+.add-row { display: flex; gap: 7px; margin-top: 8px; }
+input[type="text"], input[type="number"], input[type="date"], input[type="time"], textarea {
+  flex: 1; padding: 9px 12px; background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-family: inherit;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+textarea { resize: vertical; min-height: 60px; }
+
+/* ── Stats grid ── */
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.stat-box { background: var(--panel-2); padding: 12px; border-radius: 10px; text-align: center; border: 1px solid var(--border); transition: border-color 0.2s; }
+.stat-box:hover { border-color: #2a3250; }
+.stat-box .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
+.stat-box .val { font-size: 20px; font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.stat-box .sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+/* ── Team presence ── */
+.presence-list { display: flex; flex-direction: column; gap: 7px; }
+.presence-row { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+.presence-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.presence-dot.tracking { background: var(--green); box-shadow: 0 0 6px rgba(46,204,113,0.5); }
+.presence-dot.idle { background: var(--border); }
+.presence-info { flex: 1; }
+.presence-name { font-weight: 600; }
+.presence-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+/* ── Tabs ── */
+.tabs { display: flex; gap: 3px; margin-bottom: 14px; background: var(--panel-2); padding: 3px; border-radius: 9px; }
+.tab { flex: 1; padding: 7px 4px; text-align: center; border-radius: 6px; font-size: 12px; color: var(--muted); cursor: pointer; transition: all 0.15s; }
+.tab.active { background: var(--panel); color: var(--text); }
+.chart-wrap { height: 210px; position: relative; }
+.sync-indicator { font-size: 11px; color: var(--muted); text-align: center; padding: 5px 0 0; min-height: 18px; }
+.sync-indicator.syncing { color: var(--accent); }
+.sync-indicator.error   { color: var(--red); }
+
+/* ── Session list ── */
+.session-list { max-height: 240px; overflow-y: auto; }
+.session-row { display: flex; justify-content: space-between; align-items: flex-start; padding: 8px 10px; font-size: 13px; border-bottom: 1px solid var(--border); gap: 8px; }
+.session-row:last-child { border-bottom: none; }
+.session-meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+
+/* ── Log panel ── */
+.log-entries { max-height: 160px; overflow-y: auto; font-family: "SF Mono","Menlo","Monaco",Consolas,monospace; font-size: 11px; }
+.log-entry { padding: 4px 0; border-bottom: 1px solid rgba(38,43,54,0.5); display: flex; gap: 9px; line-height: 1.5; }
+.log-entry:last-child { border-bottom: none; }
+.log-time { color: var(--muted); flex-shrink: 0; }
+.log-msg { flex: 1; }
+.log-entry.start  .log-msg { color: var(--green); }
+.log-entry.idle   .log-msg { color: var(--yellow); }
+.log-entry.error  .log-msg { color: var(--red); }
+.log-entry.sync   .log-msg { color: var(--accent); }
+.log-entry.info   .log-msg { color: var(--muted); }
+.log-entry.stop   .log-msg { color: var(--text); }
+
+/* ── Settings ── */
+.setting-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.setting-row:last-child { border-bottom: none; }
+.setting-row label { color: var(--muted); font-size: 12px; }
+.toggle { position: relative; width: 38px; height: 21px; background: var(--border); border-radius: 999px; cursor: pointer; transition: background 0.2s; flex-shrink: 0; }
+.toggle.on { background: var(--accent); }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; background: #fff; border-radius: 50%; transition: transform 0.2s; }
+.toggle.on::after { transform: translateX(17px); }
+
+/* ── Date filter ── */
+.filter-row { display: flex; gap: 5px; margin-bottom: 16px; flex-wrap: wrap; }
+.filter-btn { padding: 5px 12px; border-radius: 7px; font-size: 12px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); cursor: pointer; font-family: inherit; transition: all 0.15s; }
+.filter-btn.active { background: rgba(79,140,255,0.12); color: var(--accent); border-color: rgba(79,140,255,0.3); }
+
+/* ── Data table ── */
+.day-group { margin-bottom: 20px; }
+.day-group:last-child { margin-bottom: 0; }
+.day-header { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; background: var(--panel-2); border-radius: 8px; margin-bottom: 2px; font-size: 13px; font-weight: 600; }
+.day-total { color: var(--accent); font-variant-numeric: tabular-nums; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data-table th { text-align: left; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; padding: 7px 12px; border-bottom: 1px solid var(--border); }
+.data-table td { padding: 9px 12px; border-bottom: 1px solid rgba(38,43,54,0.4); vertical-align: middle; }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr:hover td { background: rgba(255,255,255,0.02); }
+.td-time { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.td-dur  { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.td-note { color: var(--muted); font-size: 12px; font-style: italic; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { text-align: center; color: var(--muted); font-size: 13px; padding: 20px; }
+
+/* ── Config warning ── */
+.config-warn { display: none; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; border-radius: 10px; padding: 14px 18px; font-size: 13px; margin-bottom: 18px; line-height: 1.6; }
+.config-warn code { background: rgba(239,68,68,0.15); padding: 2px 6px; border-radius: 4px; font-size: 11px; }
+
+/* ── Toast ── */
+.toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border); color: var(--text); padding: 11px 18px; border-radius: 10px; box-shadow: var(--shadow); opacity: 0; transition: opacity 0.25s; pointer-events: none; font-size: 13px; white-space: nowrap; z-index: 999; }
+.toast.show { opacity: 1; }
+
+/* ── Modals ── */
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(5px); display: none; align-items: center; justify-content: center; z-index: 300; padding: 20px; }
+.overlay.show { display: flex; }
+.modal { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 28px; width: 100%; max-width: 400px; box-shadow: var(--shadow); }
+.modal-wide { max-width: 480px; }
+.modal-icon { font-size: 32px; margin-bottom: 10px; }
+.modal-title { font-size: 18px; font-weight: 700; margin-bottom: 5px; }
+.modal-sub { font-size: 13px; color: var(--muted); margin-bottom: 20px; line-height: 1.5; }
+.modal-field { margin-bottom: 13px; }
+.modal-field label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin-bottom: 5px; }
+.modal-field input, .modal-field select, .modal-field textarea { width: 100%; }
+.modal-field select { padding: 9px 12px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-family: inherit; }
+.modal-field select:focus { outline: none; border-color: var(--accent); }
+.modal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal-footer { display: flex; gap: 8px; margin-top: 18px; }
+.modal-footer .btn-ghost { flex: 1; }
+.modal-footer .btn-primary { flex: 2; }
+.modal-duration { text-align: center; color: var(--accent); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 8px 0; }
+.modal-btn-full { width: 100%; padding: 12px; background: var(--accent); color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; font-family: inherit; transition: background 0.15s; }
+.modal-btn-full:hover { background: var(--accent-2); }
+.delete-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; }
+
+/* ── Shortcuts panel ── */
+.shortcuts-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.shortcut-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.shortcut-key { display: inline-flex; gap: 4px; }
+.kbd { background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px; font-family: monospace; font-size: 12px; color: var(--text); }
+
+/* ── Momentum strip ── */
+.momentum-strip {
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  gap: 1px; background: var(--border); border-radius: 16px; overflow: hidden;
+  margin: 18px 0; border: 1px solid var(--border);
+}
+@media (max-width: 820px) { .momentum-strip { grid-template-columns: repeat(3, 1fr); } }
+.momentum-item {
+  background: var(--panel); padding: 20px 10px; text-align: center;
+  cursor: default; transition: background 0.2s;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+}
+.momentum-item:hover { background: var(--panel-2); }
+.momentum-icon { font-size: 24px; line-height: 1; }
+.momentum-val { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); line-height: 1; }
+.momentum-lbl { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.9px; color: var(--muted); }
+
+/* ── Header accent ── */
+.header-left h1 { font-size: 21px; font-weight: 800; letter-spacing: -0.5px; background: linear-gradient(135deg, var(--text) 40%, var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+</style>
+</head>
+<body>
+
+<!-- ══ NAME PICKER ══ -->
+<div class="overlay" id="nameOverlay">
+  <div class="modal">
+    <div class="modal-icon">👤</div>
+    <div class="modal-title">Who are you?</div>
+    <div class="modal-sub">Enter your name to get started. Use the same name every time so your sessions are linked correctly.</div>
+    <div class="modal-field">
+      <input id="nameInput" type="text" placeholder="e.g. Pratham" maxlength="40" autocomplete="off"/>
+    </div>
+    <button class="modal-btn-full" id="nameConfirmBtn">Continue →</button>
+  </div>
+</div>
+
+<!-- ══ NOTES AFTER STOP ══ -->
+<div class="overlay" id="notesOverlay">
+  <div class="modal">
+    <div class="modal-icon">✅</div>
+    <div class="modal-title">Session complete!</div>
+    <div class="modal-sub" id="notesSub">Add a quick note about what you worked on (optional).</div>
+    <div class="modal-field">
+      <label>Note</label>
+      <input id="notesInput" type="text" placeholder="e.g. Fixed auth bug, client call…" maxlength="200" autocomplete="off"/>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-ghost" id="notesSkipBtn">Skip</button>
+      <button class="btn-primary" id="notesSaveBtn">Save Note</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MANUAL TIME ENTRY ══ -->
+<div class="overlay" id="manualOverlay">
+  <div class="modal modal-wide">
+    <div class="modal-title">Add Time Manually</div>
+    <div class="modal-sub">Forgot to start the timer? Add a past session here.</div>
+    <div class="modal-field">
+      <label>Project</label>
+      <select id="manualProject"></select>
+    </div>
+    <div class="modal-field">
+      <label>Date</label>
+      <input id="manualDate" type="date"/>
+    </div>
+    <div class="modal-row">
+      <div class="modal-field">
+        <label>Start time</label>
+        <input id="manualStart" type="time"/>
+      </div>
+      <div class="modal-field">
+        <label>End time</label>
+        <input id="manualEnd" type="time"/>
+      </div>
+    </div>
+    <div class="modal-duration" id="manualDuration">—</div>
+    <div class="modal-field">
+      <label>Note (optional)</label>
+      <input id="manualNote" type="text" placeholder="What did you work on?" maxlength="200"/>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-ghost" id="manualCancelBtn">Cancel</button>
+      <button class="btn-primary" id="manualSaveBtn">Add Session</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ EDIT SESSION ══ -->
+<div class="overlay" id="editOverlay">
+  <div class="modal modal-wide">
+    <div class="modal-title">Edit Session</div>
+    <input type="hidden" id="editSessionId"/>
+    <div class="modal-field">
+      <label>Project</label>
+      <select id="editProject"></select>
+    </div>
+    <div class="modal-field">
+      <label>Date</label>
+      <input id="editDate" type="date"/>
+    </div>
+    <div class="modal-row">
+      <div class="modal-field">
+        <label>Start time</label>
+        <input id="editStart" type="time"/>
+      </div>
+      <div class="modal-field">
+        <label>End time</label>
+        <input id="editEnd" type="time"/>
+      </div>
+    </div>
+    <div class="modal-duration" id="editDuration">—</div>
+    <div class="modal-field">
+      <label>Note (optional)</label>
+      <input id="editNote" type="text" placeholder="What did you work on?" maxlength="200"/>
+    </div>
+    <div class="delete-footer">
+      <button class="btn-danger btn-sm" id="editDeleteBtn">🗑 Delete</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-ghost btn-sm" id="editCancelBtn">Cancel</button>
+        <button class="btn-primary btn-sm" id="editSaveBtn">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ KEYBOARD SHORTCUTS ══ -->
+<div class="overlay" id="shortcutsOverlay">
+  <div class="modal">
+    <div class="modal-title">⌨ Keyboard Shortcuts</div>
+    <div class="shortcuts-list" style="margin-top:16px;">
+      <div class="shortcut-row"><span>Start / Stop timer</span><span class="shortcut-key"><span class="kbd">Space</span></span></div>
+      <div class="shortcut-row"><span>Pause / Resume</span><span class="shortcut-key"><span class="kbd">P</span></span></div>
+      <div class="shortcut-row"><span>Add time manually</span><span class="shortcut-key"><span class="kbd">M</span></span></div>
+      <div class="shortcut-row"><span>Export report</span><span class="shortcut-key"><span class="kbd">E</span></span></div>
+      <div class="shortcut-row"><span>Close any modal</span><span class="shortcut-key"><span class="kbd">Esc</span></span></div>
+    </div>
+    <button class="btn-ghost" style="width:100%;margin-top:20px;" id="shortcutsCloseBtn">Close</button>
+  </div>
+</div>
+
+<!-- ══ EXPORT PICKER ══ -->
+<div class="overlay" id="exportOverlay">
+  <div class="modal">
+    <div class="modal-icon">📊</div>
+    <div class="modal-title">Export Report</div>
+    <div class="modal-sub">Choose how far back to include sessions in your report.</div>
+    <div class="modal-field">
+      <label>Time Range</label>
+      <select id="exportDays" style="padding:9px 12px;background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;width:100%;margin-top:2px;">
+        <option value="7">Last 7 days</option>
+        <option value="14">Last 14 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="60">Last 60 days</option>
+        <option value="90">Last 3 months</option>
+        <option value="365">Last year</option>
+        <option value="0">All time</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-ghost" id="exportCancelBtn">Cancel</button>
+      <button class="btn-primary" id="exportConfirmBtn">↓ Download Report</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ APP ══ -->
+<div class="app">
+  <div class="config-warn" id="configWarn">
+    ⚠️ Supabase not configured — open the file and fill in <code>SUPABASE_URL</code> and <code>SUPABASE_KEY</code>.
+  </div>
+
+  <header>
+    <div class="header-left"><h1>⏱ Time Clock</h1></div>
+    <div class="header-right">
+      <button class="hdr-btn" id="manualBtn">+ Add Time</button>
+      <button class="hdr-btn accent" id="exportBtn">↓ Export</button>
+      <button class="hdr-btn" id="shortcutsBtn">⌨</button>
+      <div class="user-badge" id="userBadge" title="Click to switch user">
+        <div class="user-dot" id="userDot"></div>
+        <span id="userBadgeName">—</span>
+      </div>
+      <div class="status-pill" id="statusPill">Idle</div>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- ── LEFT ── -->
+    <div>
+      <div class="card">
+        <h2>Current Session</h2>
+        <div class="timer-display" id="timerDisplay">00:00:00</div>
+        <div class="timer-project" id="timerProject">No project selected</div>
+        <select class="project-select" id="projectSelect"></select>
+        <div class="controls">
+          <button class="btn-primary" id="startBtn">▶ Start</button>
+          <button class="btn-stop" id="stopBtn" style="display:none">■ Stop</button>
+          <button class="btn-ghost" id="pauseBtn" style="display:none">⏸ Pause</button>
+        </div>
+        <div class="goal-wrap">
+          <div class="goal-row"><span>Daily goal</span><span id="goalLabel">0 / 8h</span></div>
+          <div class="goal-bar-bg"><div class="goal-bar-fill" id="goalBarFill" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Activity Log</h2>
+        <div class="log-entries" id="logEntries"><div style="color:var(--muted);font-size:12px;font-style:italic;padding:4px 0;">No activity yet.</div></div>
+      </div>
+
+      <div class="card">
+        <h2>Projects / Clients <button class="btn-icon btn-sm" id="addProjectInlineBtn" title="Add project">＋</button></h2>
+        <div id="projectsList"></div>
+        <div class="add-row" id="addProjectRow" style="display:none">
+          <input type="text" id="newProject" placeholder="Project name"/>
+          <button class="btn-primary btn-sm" id="addProjectBtn">Add</button>
+          <button class="btn-ghost btn-sm" id="cancelProjectBtn">✕</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Settings</h2>
+        <div class="setting-row">
+          <label>Idle detection</label>
+          <div class="toggle on" id="idleToggle"></div>
+        </div>
+        <div class="setting-row">
+          <label>Idle threshold (min)</label>
+          <input type="number" id="idleMinutes" value="5" min="1" max="60" style="width:72px;flex:none;"/>
+        </div>
+        <div class="setting-row">
+          <label>Daily goal (hours)</label>
+          <input type="number" id="goalHours" value="8" min="1" max="24" style="width:72px;flex:none;"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── RIGHT ── -->
+    <div>
+      <div class="card">
+        <h2>Overview</h2>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="lbl">My Today</div><div class="val" id="statToday">0h 0m</div></div>
+          <div class="stat-box"><div class="lbl">My Week</div><div class="val" id="statWeek">0h 0m</div></div>
+          <div class="stat-box"><div class="lbl">Team Total</div><div class="val" id="statTotal">0h 0m</div><div class="sub" id="statSub"></div></div>
+        </div>
+        <div class="tabs">
+          <div class="tab active" data-view="daily">My Daily</div>
+          <div class="tab" data-view="project">My Projects</div>
+          <div class="tab" data-view="team">Team (7d)</div>
+        </div>
+        <div class="chart-wrap"><canvas id="reportChart"></canvas></div>
+        <div class="sync-indicator" id="syncStatus"></div>
+      </div>
+
+      <div class="card">
+        <h2>Team Status</h2>
+        <div class="presence-list" id="presenceList">
+          <div class="empty" style="padding:8px 0;">Connecting…</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Recent Sessions</h2>
+        <div class="session-list" id="sessionList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Momentum Strip ── -->
+  <div class="momentum-strip" id="momentumStrip">
+    <div class="momentum-item">
+      <div class="momentum-icon">🔥</div>
+      <div class="momentum-val" id="mStreak">—</div>
+      <div class="momentum-lbl">Day Streak</div>
+    </div>
+    <div class="momentum-item">
+      <div class="momentum-icon">⚡</div>
+      <div class="momentum-val" id="mLongest">—</div>
+      <div class="momentum-lbl">Longest Session</div>
+    </div>
+    <div class="momentum-item">
+      <div class="momentum-icon">🎯</div>
+      <div class="momentum-val" id="mTopProj">—</div>
+      <div class="momentum-lbl">Top Project (7d)</div>
+    </div>
+    <div class="momentum-item">
+      <div class="momentum-icon">📊</div>
+      <div class="momentum-val" id="mTotal">—</div>
+      <div class="momentum-lbl">Total Sessions</div>
+    </div>
+    <div class="momentum-item">
+      <div class="momentum-icon">⏱</div>
+      <div class="momentum-val" id="mAvg">—</div>
+      <div class="momentum-lbl">Avg Session</div>
+    </div>
+  </div>
+
+  <!-- ── Full Table ── -->
+  <div class="card" style="margin-top:0;">
+    <h2>All Sessions — By Day</h2>
+    <div class="filter-row">
+      <button class="filter-btn" data-days="7">7 days</button>
+      <button class="filter-btn active" data-days="30">30 days</button>
+      <button class="filter-btn" data-days="90">3 months</button>
+      <button class="filter-btn" data-days="0">All time</button>
+    </div>
+    <div id="dataTable"><div class="empty">No sessions yet.</div></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ════════════════════════════════════════════
+//  CONFIG — paste your Supabase values here
+// ════════════════════════════════════════════
+const SUPABASE_URL = 'https://cdqtonjaifsytknogahq.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_VMORwkPURqi-YCVhiUE7-w_ZpzwhAjB';
+// ════════════════════════════════════════════
+
+const PROJECT_COLORS = ['#4f8cff','#10b981','#f59e0b','#a855f7','#ec4899','#ef4444','#06b6d4','#84cc16'];
+
+// ── Supabase ──
+const { createClient } = supabase;
+const db = (SUPABASE_URL !== 'PASTE_YOUR_URL_HERE') ? createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+// ── State ──
+const LOCAL_KEY = 'tcLocal_v2', USER_KEY = 'tcUser';
+let currentUser   = localStorage.getItem(USER_KEY) || null;
+let cloudSessions = [];
+let presenceState = {};   // { userName: { tracking, project, since } }
+let tableFilter   = 30;   // days, 0 = all
+let currentView   = 'daily';
+let activityLog   = [];
+let pendingSession = null; // session waiting for a note
+let chart         = null;
+let presenceChannel = null;
+let realtimeChannel = null;
+
+let state = {
+  projects: [],
+  currentProjectId: null,
+  settings: { idleEnabled: true, idleMinutes: 5, dailyGoalHours: 8 },
+};
+let activeSession = null;
+let tickInterval  = null;
+let lastActivity  = Date.now();
+
+// ── Log ──
+function addLog(type, msg) {
+  const now = new Date();
+  const time = now.toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  activityLog.unshift({ time, type, msg });
+  if (activityLog.length > 120) activityLog.pop();
+  renderLog();
+}
+function renderLog() {
+  const el = document.getElementById('logEntries');
+  if (!el) return;
+  if (!activityLog.length) { el.innerHTML = '<div style="color:var(--muted);font-size:12px;font-style:italic;padding:4px 0;">No activity yet.</div>'; return; }
+  el.innerHTML = activityLog.map(e =>
+    `<div class="log-entry ${e.type}"><span class="log-time">${e.time}</span><span class="log-msg">${esc(e.msg)}</span></div>`
+  ).join('');
+}
+
+// ── Local persistence ──
+function loadLocal() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}');
+    state.projects         = d.projects         || [];
+    state.currentProjectId = d.currentProjectId || null;
+    state.settings         = d.settings         || { idleEnabled: true, idleMinutes: 5, dailyGoalHours: 8 };
+    if (!state.settings.dailyGoalHours) state.settings.dailyGoalHours = 8;
+  } catch(e) {}
+  if (!state.projects.length) state.projects = [{ id: uid(), name: 'General Work', color: PROJECT_COLORS[0] }];
+  state.projects.forEach((p, i) => { if (!p.color) p.color = PROJECT_COLORS[i % PROJECT_COLORS.length]; });
+}
+function saveLocal() {
+  localStorage.setItem(LOCAL_KEY, JSON.stringify({
+    projects: state.projects,
+    currentProjectId: state.currentProjectId,
+    settings: state.settings,
+  }));
+}
+
+// ── Cloud load ──
+async function loadCloudSessions() {
+  if (!db) return;
+  setSyncStatus('syncing', 'Syncing…');
+  addLog('sync', 'Connecting to database…');
+  try {
+    const { data, error } = await db.from('sessions').select('*').order('start_time', { ascending: true });
+    if (error) throw error;
+    cloudSessions = data || [];
+    setSyncStatus('', '');
+    addLog('sync', `Loaded ${cloudSessions.length} session(s)`);
+  } catch(e) {
+    setSyncStatus('error', 'Could not reach database');
+    addLog('error', `Load failed: ${e.message || e}`);
+  }
+}
+
+// ── Cloud save ──
+async function saveSessionToCloud(session, notes) {
+  if (!db) return;
+  const p = state.projects.find(x => x.id === session.projectId);
+  const row = {
+    id: session.id,
+    user_name: currentUser,
+    project_id: session.projectId,
+    project_name: p ? p.name : 'Unknown',
+    start_time: session.start,
+    end_time: session.end,
+    duration: session.duration,
+    notes: notes || '',
+  };
+  setSyncStatus('syncing', 'Saving…');
+  const { error } = await db.from('sessions').insert(row);
+  if (!error) {
+    cloudSessions.push(row);
+    setSyncStatus('', '');
+    addLog('stop', `Session saved ✓ — ${row.project_name} · ${fmtExact(row.duration)}${notes ? ' · "'+notes+'"' : ''}`);
+    renderAll();
+  } else {
+    setSyncStatus('error', 'Save failed');
+    addLog('error', `Cloud save failed: ${error.message}`);
+  }
+}
+
+// ── Cloud edit ──
+async function updateSessionInCloud(id, fields) {
+  if (!db) return false;
+  const { error } = await db.from('sessions').update(fields).eq('id', id);
+  if (error) { addLog('error', `Edit failed: ${error.message}`); return false; }
+  const idx = cloudSessions.findIndex(s => s.id === id);
+  if (idx !== -1) cloudSessions[idx] = { ...cloudSessions[idx], ...fields };
+  addLog('info', `Session edited`);
+  renderAll();
+  return true;
+}
+
+// ── Cloud delete ──
+async function deleteSessionFromCloud(id) {
+  if (!db) return false;
+  const { error } = await db.from('sessions').delete().eq('id', id);
+  if (error) { addLog('error', `Delete failed: ${error.message}`); return false; }
+  cloudSessions = cloudSessions.filter(s => s.id !== id);
+  addLog('info', `Session deleted`);
+  renderAll();
+  return true;
+}
+
+// ── Realtime subscriptions ──
+function setupRealtime() {
+  if (!db) return;
+  realtimeChannel = db.channel('sessions-rt')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sessions' }, payload => {
+      if (payload.new.user_name !== currentUser) {
+        cloudSessions.push(payload.new);
+        addLog('sync', `New session from ${payload.new.user_name}: ${payload.new.project_name} · ${fmtExact(payload.new.duration)}`);
+        renderAll();
+      }
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sessions' }, payload => {
+      const idx = cloudSessions.findIndex(s => s.id === payload.new.id);
+      if (idx !== -1) { cloudSessions[idx] = payload.new; renderAll(); }
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'sessions' }, payload => {
+      cloudSessions = cloudSessions.filter(s => s.id !== (payload.old?.id));
+      renderAll();
+    })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') addLog('sync', 'Live sync connected ✓');
+    });
+}
+
+// ── Presence ──
+function setupPresence() {
+  if (!db || !currentUser) return;
+  presenceChannel = db.channel('user-presence', { config: { presence: { key: currentUser } } });
+  presenceChannel
+    .on('presence', { event: 'sync' }, () => {
+      presenceState = {};
+      const raw = presenceChannel.presenceState();
+      Object.values(raw).forEach(arr => {
+        const entry = arr[0];
+        if (entry) presenceState[entry.user] = { tracking: entry.tracking, project: entry.project, since: entry.since };
+      });
+      renderPresence();
+    })
+    .subscribe(async status => {
+      if (status === 'SUBSCRIBED') {
+        await presenceChannel.track({ user: currentUser, tracking: false, project: null, since: null });
+      }
+    });
+}
+async function trackPresence(tracking, project) {
+  if (!presenceChannel) return;
+  await presenceChannel.track({ user: currentUser, tracking, project: project || null, since: tracking ? Date.now() : null });
+}
+
+// ── User management ──
+function showNamePicker() { document.getElementById('nameOverlay').classList.add('show'); setTimeout(() => document.getElementById('nameInput').focus(), 100); }
+function hideNamePicker() { document.getElementById('nameOverlay').classList.remove('show'); }
+async function confirmName() {
+  const name = document.getElementById('nameInput').value.trim();
+  if (!name) return;
+  currentUser = name;
+  localStorage.setItem(USER_KEY, name);
+  document.getElementById('userBadgeName').textContent = name;
+  const col = userColor(name);
+  document.getElementById('userDot').style.background = col;
+  hideNamePicker();
+  await loadCloudSessions();
+  setupRealtime();
+  setupPresence();
+  applySettingsUI();
+  renderAll();
+  updateControls();
+  setupIdleDetection();
+  addLog('info', `Signed in as ${name}`);
+}
+
+// ── Init ──
+async function init() {
+  if (!db) { document.getElementById('configWarn').style.display = 'block'; return; }
+  loadLocal();
+  if (!currentUser) { showNamePicker(); return; }
+  document.getElementById('userBadgeName').textContent = currentUser;
+  document.getElementById('userDot').style.background = userColor(currentUser);
+  await loadCloudSessions();
+  setupRealtime();
+  setupPresence();
+  applySettingsUI();
+  renderAll();
+  updateControls();
+  setupIdleDetection();
+  addLog('info', `Welcome back, ${currentUser}`);
+}
+function applySettingsUI() {
+  document.getElementById('idleToggle').classList.toggle('on', state.settings.idleEnabled);
+  document.getElementById('idleMinutes').value = state.settings.idleMinutes;
+  document.getElementById('goalHours').value   = state.settings.dailyGoalHours;
+}
+
+// ── Timer ──
+function startTimer() {
+  if (!state.currentProjectId) { toast('Select a project first'); addLog('error', 'Start failed — no project selected'); return; }
+  const p = state.projects.find(x => x.id === state.currentProjectId);
+  activeSession = { projectId: state.currentProjectId, start: Date.now(), accumulated: 0, paused: false, lastTick: Date.now() };
+  lastActivity = Date.now();
+  tickInterval = setInterval(tick, 1000);
+  updateControls();
+  updateStatus('active');
+  document.querySelector('.card')?.classList.add('timer-active');
+  toast('Timer started');
+  addLog('start', `▶ Started — ${p ? p.name : 'Unknown'}`);
+  trackPresence(true, p ? p.name : 'Unknown');
+}
+
+async function stopTimer() {
+  if (!activeSession) return;
+  tick();
+  const session = { id: uid(), projectId: activeSession.projectId, start: activeSession.start, end: Date.now(), duration: activeSession.accumulated };
+  clearInterval(tickInterval);
+  activeSession = null;
+  updateControls();
+  updateStatus('idle');
+  updateDisplay();
+  document.title = 'Time Clock';
+  document.querySelector('.card')?.classList.remove('timer-active');
+  trackPresence(false, null);
+  if (session.duration < 1000) { toast('Session too short'); return; }
+  pendingSession = session;
+  const p = state.projects.find(x => x.id === session.projectId);
+  document.getElementById('notesSub').textContent = `${p ? p.name : 'Session'} · ${fmtExact(session.duration)}`;
+  document.getElementById('notesInput').value = '';
+  document.getElementById('notesOverlay').classList.add('show');
+  setTimeout(() => document.getElementById('notesInput').focus(), 100);
+}
+
+async function finishStop(notes) {
+  document.getElementById('notesOverlay').classList.remove('show');
+  if (!pendingSession) return;
+  await saveSessionToCloud(pendingSession, notes);
+  pendingSession = null;
+}
+
+function pauseToggle() {
+  if (!activeSession) return;
+  if (activeSession.paused) {
+    activeSession.paused = false; activeSession.lastTick = Date.now();
+    updateStatus('active'); toast('Resumed'); addLog('start', '▶ Resumed');
+    const p = state.projects.find(x => x.id === activeSession.projectId);
+    trackPresence(true, p ? p.name : null);
+  } else {
+    tick(); activeSession.paused = true;
+    updateStatus('idle'); toast('Paused'); addLog('idle', '⏸ Paused');
+    trackPresence(false, null);
+  }
+  updateControls();
+}
+
+function tick() {
+  if (!activeSession || activeSession.paused) return;
+  const now = Date.now();
+  activeSession.accumulated += now - activeSession.lastTick;
+  activeSession.lastTick = now;
+  updateDisplay();
+  // Update tab title
+  const p = state.projects.find(x => x.id === activeSession.projectId);
+  document.title = `${fmtTime(activeSession.accumulated)} — ${p ? p.name : 'Tracking'} | Time Clock`;
+}
+
+// ── Idle detection ──
+function setupIdleDetection() {
+  ['mousemove','keydown','click','scroll','touchstart'].forEach(e => {
+    document.addEventListener(e, () => { lastActivity = Date.now(); });
+  });
+  setInterval(() => {
+    if (!state.settings.idleEnabled || !activeSession || activeSession.paused) return;
+    if (Date.now() - lastActivity > state.settings.idleMinutes * 60000) {
+      pauseToggle();
+      addLog('idle', `Auto-paused — idle for ${state.settings.idleMinutes}m`);
+    }
+  }, 5000);
+}
+
+// ── UI helpers ──
+function updateDisplay() {
+  document.getElementById('timerDisplay').textContent = fmtTime(activeSession ? activeSession.accumulated : 0);
+}
+function updateControls() {
+  const s = document.getElementById('startBtn'), x = document.getElementById('stopBtn'), p = document.getElementById('pauseBtn');
+  if (activeSession) {
+    s.style.display = 'none'; x.style.display = ''; p.style.display = '';
+    p.textContent = activeSession.paused ? '▶ Resume' : '⏸ Pause';
+  } else {
+    s.style.display = ''; x.style.display = 'none'; p.style.display = 'none';
+  }
+}
+function updateStatus(st) {
+  const pill = document.getElementById('statusPill');
+  pill.classList.remove('active','idle');
+  if (st === 'active') { pill.classList.add('active'); pill.textContent = '● Tracking'; }
+  else                 { pill.classList.add('idle');   pill.textContent = 'Idle'; }
+}
+function setSyncStatus(type, msg) {
+  const el = document.getElementById('syncStatus');
+  el.className = 'sync-indicator' + (type ? ' '+type : '');
+  el.textContent = msg;
+}
+function fmtTime(ms) {
+  const t = Math.floor(ms/1000), h = Math.floor(t/3600), m = Math.floor((t%3600)/60), s = t%60;
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+}
+function fmtDur(ms) {
+  const t = Math.floor(ms/1000);
+  return `${Math.floor(t/3600)}h ${Math.floor((t%3600)/60)}m`;
+}
+function fmtExact(ms) {
+  const t = Math.floor(ms/1000), h = Math.floor(t/3600), m = Math.floor((t%3600)/60), s = t%60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+function pad(n) { return String(n).padStart(2,'0'); }
+function uid() { return Math.random().toString(36).slice(2,10); }
+function esc(str) { return String(str||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function userColor(name) {
+  const c = PROJECT_COLORS; let h = 0;
+  for (const ch of (name||'')) h = (h*31 + ch.charCodeAt(0)) % c.length;
+  return c[Math.abs(h) % c.length];
+}
+function projColor(projectId) {
+  const p = state.projects.find(x => x.id === projectId);
+  return p ? p.color : '#8a93a6';
+}
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 2400);
+}
+function closeAllModals() {
+  ['notesOverlay','manualOverlay','editOverlay','shortcutsOverlay','exportOverlay'].forEach(id => {
+    document.getElementById(id).classList.remove('show');
+  });
+}
+
+// ── Projects ──
+function renderProjectSelect() {
+  [document.getElementById('projectSelect'), document.getElementById('manualProject'), document.getElementById('editProject')].forEach(sel => {
+    if (!sel) return;
+    sel.innerHTML = state.projects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  });
+  const sel = document.getElementById('projectSelect');
+  if (state.currentProjectId && state.projects.find(p => p.id === state.currentProjectId)) sel.value = state.currentProjectId;
+  else if (state.projects.length) { state.currentProjectId = state.projects[0].id; sel.value = state.currentProjectId; }
+  updateTimerProject();
+}
+function renderProjectsList() {
+  const list = document.getElementById('projectsList');
+  if (!state.projects.length) { list.innerHTML = '<div class="empty">No projects yet.</div>'; return; }
+  list.innerHTML = state.projects.map(p => {
+    const myTotal = cloudSessions.filter(s => s.user_name === currentUser && s.project_id === p.id).reduce((a,s)=>a+s.duration,0);
+    return `<div class="project-row">
+      <div class="proj-color" data-colorid="${p.id}" style="background:${p.color}" title="Click to change color"></div>
+      <div class="proj-name">${esc(p.name)}</div>
+      <div class="proj-stats">${fmtDur(myTotal)}</div>
+      <div class="proj-actions">
+        <button class="btn-icon" data-rename="${p.id}" title="Rename">✎</button>
+        <button class="btn-icon" data-delete="${p.id}" title="Delete">🗑</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-colorid]').forEach(dot => {
+    dot.onclick = () => {
+      const p = state.projects.find(x => x.id === dot.dataset.colorid);
+      if (!p) return;
+      const idx = PROJECT_COLORS.indexOf(p.color);
+      p.color = PROJECT_COLORS[(idx + 1) % PROJECT_COLORS.length];
+      saveLocal(); renderAll();
+    };
+  });
+  list.querySelectorAll('[data-rename]').forEach(b => {
+    b.onclick = () => {
+      const p = state.projects.find(x => x.id === b.dataset.rename);
+      const name = prompt('Rename project:', p.name);
+      if (name?.trim()) { p.name = name.trim(); saveLocal(); renderAll(); }
+    };
+  });
+  list.querySelectorAll('[data-delete]').forEach(b => {
+    b.onclick = () => {
+      const p = state.projects.find(x => x.id === b.dataset.delete);
+      if (confirm(`Delete "${p.name}"?`)) {
+        state.projects = state.projects.filter(x => x.id !== p.id);
+        if (state.currentProjectId === p.id) state.currentProjectId = state.projects[0]?.id || null;
+        saveLocal(); renderAll();
+      }
+    };
+  });
+}
+function updateTimerProject() {
+  const p = state.projects.find(x => x.id === state.currentProjectId);
+  document.getElementById('timerProject').textContent = p ? p.name : 'No project selected';
+}
+
+// ── Stats + goal bar ──
+function renderStats() {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const weekStart  = todayStart - now.getDay() * 86400000;
+  let myToday = 0, myWeek = 0, teamTotal = 0;
+  cloudSessions.forEach(s => {
+    teamTotal += s.duration;
+    if (s.user_name === currentUser) {
+      if (s.start_time >= todayStart) myToday += s.duration;
+      if (s.start_time >= weekStart)  myWeek  += s.duration;
+    }
+  });
+  document.getElementById('statToday').textContent = fmtDur(myToday);
+  document.getElementById('statWeek').textContent  = fmtDur(myWeek);
+  document.getElementById('statTotal').textContent = fmtDur(teamTotal);
+  const users = [...new Set(cloudSessions.map(s=>s.user_name))].filter(Boolean);
+  document.getElementById('statSub').textContent = users.join(' · ');
+
+  // Goal bar
+  const goalMs  = state.settings.dailyGoalHours * 3600000;
+  const liveMs  = myToday + (activeSession ? activeSession.accumulated : 0);
+  const pct     = Math.min((liveMs / goalMs) * 100, 100).toFixed(1);
+  const fill    = document.getElementById('goalBarFill');
+  fill.style.width = pct + '%';
+  fill.classList.toggle('done', liveMs >= goalMs);
+  const h = Math.floor(liveMs / 3600000), m = Math.floor((liveMs % 3600000) / 60000);
+  document.getElementById('goalLabel').textContent = `${h}h ${m}m / ${state.settings.dailyGoalHours}h`;
+}
+
+// ── Chart ──
+function renderChart() {
+  const ctx = document.getElementById('reportChart').getContext('2d');
+  const now = new Date();
+  let labels = [], data = [], colors = [];
+
+  if (currentView === 'daily' || currentView === 'team') {
+    const filterUser = currentView === 'daily' ? currentUser : null;
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const start = d.getTime(), end = start + 86400000;
+      const hrs = cloudSessions
+        .filter(s => s.start_time >= start && s.start_time < end && (!filterUser || s.user_name === filterUser))
+        .reduce((a,s) => a + s.duration, 0) / 3600000;
+      labels.push(d.toLocaleDateString(undefined, { weekday:'short' }));
+      data.push(+hrs.toFixed(2));
+      colors.push(currentView === 'team' ? '#10b981' : '#4f8cff');
+    }
+  } else {
+    state.projects.forEach(p => {
+      const hrs = cloudSessions.filter(s => s.user_name === currentUser && s.project_id === p.id)
+        .reduce((a,s) => a + s.duration, 0) / 3600000;
+      if (hrs > 0) { labels.push(p.name); data.push(+hrs.toFixed(2)); colors.push(p.color); }
+    });
+  }
+
+  if (chart) chart.destroy();
+  chart = new Chart(ctx, {
+    type: 'bar',
+    data: { labels, datasets: [{ label: 'Hours', data, backgroundColor: colors, borderRadius: 5 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, ticks: { color:'#8a93a6' }, grid: { color:'#262b36' } },
+        x: { ticks: { color:'#8a93a6' }, grid: { display: false } },
+      },
+    },
+  });
+}
+
+// ── Presence ──
+function renderPresence() {
+  const el = document.getElementById('presenceList');
+  const users = Object.keys(presenceState);
+  if (!users.length) { el.innerHTML = '<div class="empty" style="padding:8px 0;">No one online yet.</div>'; return; }
+  el.innerHTML = users.map(name => {
+    const info = presenceState[name];
+    const color = userColor(name);
+    const isMe  = name === currentUser;
+    let sub = 'Idle';
+    if (info.tracking && info.since) {
+      const elapsed = Date.now() - info.since;
+      sub = `Tracking ${info.project || '…'} · ${fmtExact(elapsed)}`;
+    }
+    return `<div class="presence-row">
+      <div class="presence-dot ${info.tracking ? 'tracking' : 'idle'}"></div>
+      <div class="presence-info">
+        <div class="presence-name" style="color:${color}">${esc(name)}${isMe ? ' (you)' : ''}</div>
+        <div class="presence-sub">${esc(sub)}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Session list ──
+function renderSessions() {
+  const list = document.getElementById('sessionList');
+  if (!cloudSessions.length) { list.innerHTML = '<div class="empty">No sessions yet.</div>'; return; }
+  const recent = [...cloudSessions].sort((a,b) => b.start_time - a.start_time).slice(0, 12);
+  list.innerHTML = recent.map(s => {
+    const color = userColor(s.user_name), isMe = s.user_name === currentUser;
+    const d = new Date(s.start_time);
+    const dateStr = d.toLocaleDateString(undefined, { month:'short', day:'numeric' });
+    const timeStr = d.toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit' });
+    return `<div class="session-row">
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+          <span>${esc(s.project_name||'—')}</span>
+          <span class="user-tag" style="background:${color}22;color:${color};border:1px solid ${color}44;">${isMe?'you':esc(s.user_name)}</span>
+        </div>
+        <div class="session-meta">${dateStr} · ${timeStr}${s.notes ? ' · '+esc(s.notes) : ''}</div>
+      </div>
+      <div style="font-variant-numeric:tabular-nums;white-space:nowrap;">${fmtExact(s.duration)}</div>
+    </div>`;
+  }).join('');
+}
+
+// ── Data table ──
+function renderDataTable() {
+  const el = document.getElementById('dataTable');
+  if (!cloudSessions.length) { el.innerHTML = '<div class="empty">No sessions yet.</div>'; return; }
+
+  const now = Date.now();
+  const cutoff = tableFilter > 0 ? now - tableFilter * 86400000 : 0;
+  const filtered = [...cloudSessions]
+    .filter(s => s.start_time >= cutoff)
+    .sort((a,b) => b.start_time - a.start_time);
+
+  if (!filtered.length) { el.innerHTML = '<div class="empty">No sessions in this range.</div>'; return; }
+
+  // Group by day
+  const byDay = {};
+  filtered.forEach(s => {
+    const d = new Date(s.start_time);
+    const key = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+    if (!byDay[key]) byDay[key] = { label: d.toLocaleDateString(undefined, { weekday:'long', year:'numeric', month:'long', day:'numeric' }), sessions: [], total: 0 };
+    byDay[key].sessions.push(s);
+    byDay[key].total += s.duration;
+  });
+
+  el.innerHTML = Object.entries(byDay).map(([, day]) => {
+    const rows = day.sessions.map(s => {
+      const color = userColor(s.user_name), isMe = s.user_name === currentUser;
+      const pColor = s.project_id ? projColor(s.project_id) : '#8a93a6';
+      const st = new Date(s.start_time).toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit' });
+      const et = new Date(s.end_time).toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit' });
+      return `<tr>
+        <td class="td-time">${st} – ${et}</td>
+        <td><span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${pColor};display:inline-block;flex-shrink:0;"></span>${esc(s.project_name||'—')}</span></td>
+        <td><span class="user-tag" style="background:${color}22;color:${color};border:1px solid ${color}44;">${isMe?'you':esc(s.user_name)}</span></td>
+        <td class="td-dur">${fmtExact(s.duration)}</td>
+        <td class="td-note">${esc(s.notes||'')}</td>
+        <td><button class="btn-icon" data-edit="${s.id}" title="Edit">✎</button></td>
+      </tr>`;
+    }).join('');
+    return `<div class="day-group">
+      <div class="day-header"><span>${day.label}</span><span class="day-total">${fmtDur(day.total)}</span></div>
+      <table class="data-table">
+        <thead><tr><th>Time</th><th>Project</th><th>Person</th><th>Duration</th><th>Note</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+  }).join('');
+
+  // Edit buttons
+  el.querySelectorAll('[data-edit]').forEach(btn => {
+    btn.onclick = () => openEditModal(btn.dataset.edit);
+  });
+}
+
+// ── Edit modal ──
+function openEditModal(sessionId) {
+  const s = cloudSessions.find(x => x.id === sessionId);
+  if (!s) return;
+  document.getElementById('editSessionId').value = s.id;
+  // Populate project
+  renderProjectSelect();
+  document.getElementById('editProject').value = s.project_id || '';
+  // Date + times
+  const startDate = new Date(s.start_time), endDate = new Date(s.end_time);
+  document.getElementById('editDate').value  = startDate.toISOString().slice(0,10);
+  document.getElementById('editStart').value = startDate.toTimeString().slice(0,5);
+  document.getElementById('editEnd').value   = endDate.toTimeString().slice(0,5);
+  document.getElementById('editNote').value  = s.notes || '';
+  updateEditDuration();
+  document.getElementById('editOverlay').classList.add('show');
+}
+function updateEditDuration() {
+  const date = document.getElementById('editDate').value;
+  const st   = document.getElementById('editStart').value;
+  const et   = document.getElementById('editEnd').value;
+  if (date && st && et) {
+    const start = new Date(`${date}T${st}`).getTime();
+    const end   = new Date(`${date}T${et}`).getTime();
+    const dur   = end - start;
+    document.getElementById('editDuration').textContent = dur > 0 ? fmtExact(dur) : '—';
+  }
+}
+async function saveEdit() {
+  const id    = document.getElementById('editSessionId').value;
+  const projId = document.getElementById('editProject').value;
+  const proj  = state.projects.find(x => x.id === projId);
+  const date  = document.getElementById('editDate').value;
+  const st    = document.getElementById('editStart').value;
+  const et    = document.getElementById('editEnd').value;
+  const notes = document.getElementById('editNote').value.trim();
+  if (!date || !st || !et) { toast('Fill in all fields'); return; }
+  const start = new Date(`${date}T${st}`).getTime();
+  const end   = new Date(`${date}T${et}`).getTime();
+  if (end <= start) { toast('End time must be after start'); return; }
+  const ok = await updateSessionInCloud(id, {
+    project_id: projId, project_name: proj ? proj.name : 'Unknown',
+    start_time: start, end_time: end, duration: end - start, notes,
+  });
+  if (ok) { document.getElementById('editOverlay').classList.remove('show'); toast('Session updated ✓'); }
+}
+async function deleteEdit() {
+  const id = document.getElementById('editSessionId').value;
+  if (!confirm('Delete this session? This cannot be undone.')) return;
+  const ok = await deleteSessionFromCloud(id);
+  if (ok) { document.getElementById('editOverlay').classList.remove('show'); toast('Session deleted'); }
+}
+
+// ── Manual entry ──
+function openManualModal() {
+  renderProjectSelect();
+  const today = new Date().toISOString().slice(0,10);
+  document.getElementById('manualDate').value  = today;
+  document.getElementById('manualStart').value = '';
+  document.getElementById('manualEnd').value   = '';
+  document.getElementById('manualNote').value  = '';
+  document.getElementById('manualDuration').textContent = '—';
+  document.getElementById('manualOverlay').classList.add('show');
+}
+function updateManualDuration() {
+  const date = document.getElementById('manualDate').value;
+  const st   = document.getElementById('manualStart').value;
+  const et   = document.getElementById('manualEnd').value;
+  if (date && st && et) {
+    const start = new Date(`${date}T${st}`).getTime();
+    const end   = new Date(`${date}T${et}`).getTime();
+    const dur   = end - start;
+    document.getElementById('manualDuration').textContent = dur > 0 ? fmtExact(dur) : '—';
+  }
+}
+async function saveManualEntry() {
+  const projId = document.getElementById('manualProject').value;
+  const proj   = state.projects.find(x => x.id === projId);
+  const date   = document.getElementById('manualDate').value;
+  const st     = document.getElementById('manualStart').value;
+  const et     = document.getElementById('manualEnd').value;
+  const notes  = document.getElementById('manualNote').value.trim();
+  if (!date || !st || !et) { toast('Fill in date and times'); return; }
+  const start = new Date(`${date}T${st}`).getTime();
+  const end   = new Date(`${date}T${et}`).getTime();
+  if (end <= start) { toast('End time must be after start'); return; }
+  const session = { id: uid(), projectId: projId, start, end, duration: end - start };
+  await saveSessionToCloud(session, notes);
+  document.getElementById('manualOverlay').classList.remove('show');
+  toast('Session added ✓');
+  addLog('info', `Manual entry added — ${proj ? proj.name : 'Unknown'} · ${fmtExact(end - start)}`);
+}
+
+// ── Render all ──
+function renderAll() {
+  renderProjectSelect();
+  renderProjectsList();
+  renderStats();
+  renderChart();
+  renderSessions();
+  renderDataTable();
+  renderPresence();
+  renderMomentum();
+}
+
+// ── Export ──
+function exportReport() {
+  // Open the export picker modal
+  document.getElementById('exportOverlay').classList.add('show');
+}
+
+function doExport(days) {
+  document.getElementById('exportOverlay').classList.remove('show');
+  try {
+    addLog('info', `Export clicked — ${cloudSessions.length} total session(s) in memory`);
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const rangeStart = days > 0 ? todayStart - (days - 1) * 86400000 : 0;
+    const sessionsInRange = cloudSessions.filter(s => s.start_time >= rangeStart);
+    const rangeLabel = days > 0 ? `Last ${days} day${days !== 1 ? 's' : ''}` : 'All time';
+    addLog('info', `Sessions in range (${rangeLabel}): ${sessionsInRange.length}`);
+    if (!sessionsInRange.length) { toast(`No sessions found for ${rangeLabel}`); addLog('info','Export skipped — no data'); return; }
+
+    // Group by day dynamically
+    const dayMap = {};
+    sessionsInRange.forEach(s => {
+      const d = new Date(s.start_time);
+      const key = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+      if (!dayMap[key]) {
+        dayMap[key] = {
+          label: d.toLocaleDateString(undefined, { weekday:'long', month:'short', day:'numeric' }),
+          shortLabel: d.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric' }),
+          ms: 0, sessions: [], ts: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(),
+        };
+      }
+      dayMap[key].sessions.push(s);
+      dayMap[key].ms += s.duration;
+    });
+    const daysList = Object.values(dayMap).sort((a,b) => a.ts - b.ts);
+    const firstDay = daysList[0], lastDay = daysList[daysList.length - 1];
+
+    const users = [...new Set(sessionsInRange.map(s=>s.user_name))].filter(Boolean);
+    const userTotals = users.map(u => ({ name: u, ms: sessionsInRange.filter(s=>s.user_name===u).reduce((a,s)=>a+s.duration,0) })).sort((a,b)=>b.ms-a.ms);
+    const totalMs = sessionsInRange.reduce((a,s)=>a+s.duration,0);
+    const maxMs   = Math.max(...daysList.map(d=>d.ms), 1);
+    const daysWithData = daysList.filter(d=>d.ms>0).length;
+
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><title>Team Report — ${rangeLabel}</title>
+<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f4f6fa;color:#1a1d23;padding:40px 20px}.page{max-width:860px;margin:0 auto}.rh{margin-bottom:28px}.rt{font-size:26px;font-weight:700}.rs{font-size:14px;color:#6b7280;margin-top:5px}.sc{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:28px}.c{background:#fff;border-radius:12px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.07)}.c.ac{background:#4f8cff}.lb{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.7px;color:#9ca3af;margin-bottom:6px}.c.ac .lb{color:rgba(255,255,255,.7)}.vl{font-size:24px;font-weight:700;color:#111;font-variant-numeric:tabular-nums}.c.ac .vl{color:#fff}.sb{font-size:12px;color:#6b7280;margin-top:3px}.c.ac .sb{color:rgba(255,255,255,.7)}.sec{margin-bottom:26px}.st{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#6b7280;margin-bottom:12px}.dr{background:#fff;border-radius:10px;padding:14px 18px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,.05)}.drt{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.dn{font-weight:600;font-size:14px}.dh{font-weight:700;font-size:14px;color:#4f8cff;font-variant-numeric:tabular-nums}.bb{height:6px;background:#f0f2f5;border-radius:999px;overflow:hidden;margin-bottom:6px}.bf{height:100%;background:#4f8cff;border-radius:999px}.dc{font-size:11px;color:#9ca3af}.sl{margin-top:8px;border-top:1px solid #f0f2f5;padding-top:8px}.si{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:13px;border-bottom:1px solid #f9fafb}.si:last-child{border-bottom:none}.sn{color:#374151}.sm{color:#9ca3af;font-size:11px}.sd{font-weight:600;font-variant-numeric:tabular-nums}.ut{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;margin-left:5px}.ur{background:#fff;border-radius:10px;padding:14px 18px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,.05);display:flex;align-items:center;gap:14px}.un{font-weight:600;font-size:14px;flex:1}.ubw{flex:2}.ubb{height:6px;background:#f0f2f5;border-radius:999px;overflow:hidden}.ubf{height:100%;border-radius:999px}.uh{font-weight:700;color:#4f8cff;font-variant-numeric:tabular-nums;white-space:nowrap}.up{font-size:12px;color:#9ca3af;white-space:nowrap}.ft{text-align:center;font-size:12px;color:#d1d5db;margin-top:36px;padding-top:18px;border-top:1px solid #e5e7eb}</style>
+</head><body><div class="page">
+<div class="rh"><div class="rt">⏱ Team Time Report</div><div class="rs">${rangeLabel} · ${firstDay.shortLabel} → ${lastDay.shortLabel} · Generated ${now.toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'})}</div></div>
+<div class="sc">
+<div class="c ac"><div class="lb">Team Total</div><div class="vl">${(totalMs/3600000).toFixed(1)}h</div><div class="sb">${sessionsInRange.length} sessions</div></div>
+<div class="c"><div class="lb">Team Members</div><div class="vl">${users.length}</div><div class="sb">${users.join(', ')}</div></div>
+<div class="c"><div class="lb">Active Days</div><div class="vl">${daysWithData}</div><div class="sb">of ${daysList.length} day${daysList.length!==1?'s':''}</div></div>
+<div class="c"><div class="lb">Top Contributor</div><div class="vl" style="font-size:15px;padding-top:4px">${userTotals[0]?.name||'—'}</div><div class="sb">${userTotals[0]?(userTotals[0].ms/3600000).toFixed(1)+'h':''}</div></div>
+</div>
+<div class="sec"><div class="st">Daily Breakdown</div>
+${daysList.map(day=>{
+  const pct=Math.round(day.ms/maxMs*100);
+  const items=day.sessions.sort((a,b)=>a.start_time-b.start_time).map(s=>{
+    const col=userColor(s.user_name);
+    const st2=new Date(s.start_time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+    const et2=new Date(s.end_time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+    return `<div class="si"><div><div class="sn">${esc(s.project_name)}<span class="ut" style="background:${col}22;color:${col};border:1px solid ${col}44">${esc(s.user_name)}</span></div><div class="sm">${st2}–${et2}${s.notes?' · '+esc(s.notes):''}</div></div><div class="sd">${fmtExact(s.duration)}</div></div>`;
+  }).join('');
+  return `<div class="dr"><div class="drt"><span class="dn">${day.label}</span><span class="dh">${day.ms?fmtDur(day.ms):'—'}</span></div><div class="bb"><div class="bf" style="width:${pct}%"></div></div><div class="dc">${day.sessions.length} session${day.sessions.length!==1?'s':''}${!day.ms?' · No time tracked':''}</div>${items?`<div class="sl">${items}</div>`:''}</div>`;
+}).join('')}
+</div>
+<div class="sec"><div class="st">By Person</div>
+${userTotals.map(u=>{
+  const pct=totalMs>0?Math.round(u.ms/totalMs*100):0;
+  const col=userColor(u.name);
+  return `<div class="ur"><div class="un" style="color:${col}">${esc(u.name)}</div><div class="ubw"><div class="ubb"><div class="ubf" style="width:${pct}%;background:${col}"></div></div></div><div class="up">${pct}%</div><div class="uh">${fmtDur(u.ms)}</div></div>`;
+}).join('')}
+</div>
+<div class="ft">Generated by Time Clock · ${now.toLocaleString()}</div>
+</div></body></html>`;
+
+    addLog('info', 'Generating report file…');
+    const blob = new Blob([html], { type:'text/html' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = `team-report-${now.toISOString().slice(0,10)}.html`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Report downloaded!');
+    addLog('info', `✓ Report downloaded: team-report-${now.toISOString().slice(0,10)}.html`);
+  } catch(err) {
+    addLog('error', `Export failed: ${err.message || err}`);
+    toast('Export failed — check activity log');
+    console.error(err);
+  }
+}
+
+// ── Momentum strip ──
+function renderMomentum() {
+  if (!currentUser) return;
+  const mySessions = cloudSessions.filter(s => s.user_name === currentUser).sort((a,b) => b.start_time - a.start_time);
+
+  // Day streak
+  let streak = 0;
+  if (mySessions.length) {
+    const today = new Date(); today.setHours(0,0,0,0);
+    let check = today.getTime();
+    for (let i = 0; i < 365; i++) {
+      const has = mySessions.some(s => s.start_time >= check && s.start_time < check + 86400000);
+      if (has) { streak++; check -= 86400000; } else break;
+    }
+  }
+  const mStreakEl = document.getElementById('mStreak');
+  if (mStreakEl) mStreakEl.textContent = streak ? `${streak}d` : '—';
+
+  // Longest session
+  const longest = mySessions.reduce((max, s) => s.duration > max ? s.duration : max, 0);
+  const mLongestEl = document.getElementById('mLongest');
+  if (mLongestEl) mLongestEl.textContent = longest ? fmtExact(longest) : '—';
+
+  // Top project this week
+  const weekStart = Date.now() - 7 * 86400000;
+  const projMap = {};
+  mySessions.filter(s => s.start_time >= weekStart).forEach(s => {
+    projMap[s.project_name] = (projMap[s.project_name] || 0) + s.duration;
+  });
+  const topProj = Object.entries(projMap).sort((a,b) => b[1]-a[1])[0];
+  const mTopProjEl = document.getElementById('mTopProj');
+  if (mTopProjEl) mTopProjEl.textContent = topProj ? (topProj[0].length > 12 ? topProj[0].slice(0,11)+'…' : topProj[0]) : '—';
+
+  // Total sessions
+  const mTotalEl = document.getElementById('mTotal');
+  if (mTotalEl) mTotalEl.textContent = mySessions.length || '—';
+
+  // Avg session
+  const avg = mySessions.length ? mySessions.reduce((a,s) => a+s.duration,0) / mySessions.length : 0;
+  const mAvgEl = document.getElementById('mAvg');
+  if (mAvgEl) mAvgEl.textContent = avg ? fmtExact(avg) : '—';
+}
+
+// ── Keyboard shortcuts ──
+document.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+  if (e.key === 'Escape') { closeAllModals(); return; }
+  if (e.key === ' ' || e.key === 'Spacebar') {
+    e.preventDefault();
+    activeSession ? stopTimer() : startTimer();
+  }
+  if (e.key === 'p' || e.key === 'P') { e.preventDefault(); pauseToggle(); }
+  if (e.key === 'm' || e.key === 'M') { e.preventDefault(); openManualModal(); }
+  if (e.key === 'e' || e.key === 'E') { e.preventDefault(); exportReport(); }
+});
+
+// ── Events ──
+document.getElementById('startBtn').onclick        = startTimer;
+document.getElementById('stopBtn').onclick         = stopTimer;
+document.getElementById('pauseBtn').onclick        = pauseToggle;
+document.getElementById('exportBtn').onclick       = exportReport;
+document.getElementById('manualBtn').onclick       = openManualModal;
+document.getElementById('nameConfirmBtn').onclick  = confirmName;
+document.getElementById('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') confirmName(); });
+document.getElementById('shortcutsBtn').onclick    = () => document.getElementById('shortcutsOverlay').classList.add('show');
+document.getElementById('shortcutsCloseBtn').onclick = () => document.getElementById('shortcutsOverlay').classList.remove('show');
+
+document.getElementById('userBadge').onclick = () => {
+  if (confirm('Switch user?')) {
+    localStorage.removeItem(USER_KEY); currentUser = null;
+    document.getElementById('nameInput').value = '';
+    if (presenceChannel) presenceChannel.untrack();
+    if (realtimeChannel) db.removeChannel(realtimeChannel);
+    showNamePicker();
+  }
+};
+
+document.getElementById('projectSelect').onchange = e => {
+  state.currentProjectId = e.target.value; saveLocal(); updateTimerProject();
+};
+
+document.getElementById('addProjectInlineBtn').onclick = () => {
+  document.getElementById('addProjectRow').style.display = 'flex';
+  document.getElementById('newProject').focus();
+};
+document.getElementById('cancelProjectBtn').onclick = () => {
+  document.getElementById('addProjectRow').style.display = 'none';
+  document.getElementById('newProject').value = '';
+};
+document.getElementById('addProjectBtn').onclick = () => {
+  const input = document.getElementById('newProject'), name = input.value.trim();
+  if (!name) return;
+  const nextColor = PROJECT_COLORS[state.projects.length % PROJECT_COLORS.length];
+  state.projects.push({ id: uid(), name, color: nextColor });
+  input.value = ''; saveLocal(); renderAll();
+  document.getElementById('addProjectRow').style.display = 'none';
+};
+document.getElementById('newProject').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('addProjectBtn').click();
+  if (e.key === 'Escape') document.getElementById('cancelProjectBtn').click();
+});
+
+document.getElementById('idleToggle').onclick = function() {
+  state.settings.idleEnabled = !state.settings.idleEnabled;
+  this.classList.toggle('on', state.settings.idleEnabled); saveLocal();
+};
+document.getElementById('idleMinutes').onchange = e => {
+  state.settings.idleMinutes = Math.max(1, parseInt(e.target.value)||5); saveLocal();
+};
+document.getElementById('goalHours').onchange = e => {
+  state.settings.dailyGoalHours = Math.max(1, Math.min(24, parseInt(e.target.value)||8));
+  saveLocal(); renderStats();
+};
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active'); currentView = t.dataset.view; renderChart();
+  };
+});
+
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active'); tableFilter = parseInt(btn.dataset.days); renderDataTable();
+  };
+});
+
+// Notes modal
+document.getElementById('notesSkipBtn').onclick = () => finishStop('');
+document.getElementById('notesSaveBtn').onclick = () => finishStop(document.getElementById('notesInput').value.trim());
+document.getElementById('notesInput').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('notesSaveBtn').click(); });
+
+// Manual entry modal
+document.getElementById('manualCancelBtn').onclick = () => document.getElementById('manualOverlay').classList.remove('show');
+document.getElementById('manualSaveBtn').onclick   = saveManualEntry;
+document.getElementById('manualStart').addEventListener('change', updateManualDuration);
+document.getElementById('manualEnd').addEventListener('change',   updateManualDuration);
+document.getElementById('manualDate').addEventListener('change',  updateManualDuration);
+
+// Export modal
+document.getElementById('exportCancelBtn').onclick = () => document.getElementById('exportOverlay').classList.remove('show');
+document.getElementById('exportConfirmBtn').onclick = () => {
+  const days = parseInt(document.getElementById('exportDays').value) || 0;
+  doExport(days);
+};
+
+// Edit modal
+document.getElementById('editCancelBtn').onclick = () => document.getElementById('editOverlay').classList.remove('show');
+document.getElementById('editSaveBtn').onclick   = saveEdit;
+document.getElementById('editDeleteBtn').onclick = deleteEdit;
+document.getElementById('editStart').addEventListener('change', updateEditDuration);
+document.getElementById('editEnd').addEventListener('change',   updateEditDuration);
+document.getElementById('editDate').addEventListener('change',  updateEditDuration);
+
+window.addEventListener('beforeunload', e => { if (activeSession) { e.preventDefault(); e.returnValue = ''; } });
+
+// Update presence elapsed time every 30s
+setInterval(() => { if (Object.keys(presenceState).length) renderPresence(); }, 30000);
+
+// ── Boot ──
+init();
+</script>
+</body>
+</html>
